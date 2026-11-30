@@ -90,6 +90,13 @@ footer{flex:none;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-
   background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:700;font-size:16px;
   opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
 #toast.on{opacity:1}
+
+#share{position:fixed;inset:0;background:var(--scrim);display:none;z-index:15}
+#share.on{display:block}
+#share .panel{text-align:center}
+#card{width:min(100%,46dvh);aspect-ratio:1;border-radius:14px;display:block;margin:0 auto 12px;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.wa{background:#25d366!important;color:#06321b!important}
+#dl{display:none;margin-top:8px;font-size:15px;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -112,6 +119,13 @@ footer{flex:none;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-
   <button class="clear" id="cclear">ניקוי הרשת בלי לשמור</button>
 </div></div>
 <div id="toast"></div>
+<div id="share"><div class="panel">
+  <div class="ph"><h2>נשמר ✓ לשלוח לכיתה?</h2><button class="x" id="sclose" aria-label="סגירה">✕</button></div>
+  <canvas id="card" width="1080" height="1080"></canvas>
+  <div class="row2"><button class="ok wa" id="sgo">שיתוף בוואטסאפ</button><button class="no" id="sno">לא עכשיו</button></div>
+  <a id="dl" download="dofek.png">הורדת התמונה</a>
+</div></div>
+
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="who"><div class="panel">
   <div class="ph"><h2 id="who"></h2><button class="x" id="close" aria-label="סגירה">✕</button></div>
   <div class="nums" id="nums"></div>
@@ -205,11 +219,102 @@ $('save').addEventListener('click', () => {
 });
 $('cno').addEventListener('click', closeAll);
 $('cok').addEventListener('click', () => {
-  outbox.push({date: today(), time: nowTime(), scores: Object.assign({}, scores)});
+  const lesson = {date: today(), time: nowTime(), scores: Object.assign({}, scores)};
+  outbox.push(lesson);
   scores = {};
-  closeAll(); persist(); render(); toast('השיעור נשמר ✓'); flush();
+  closeAll(); persist(); render(); flush();
+  openShare(lesson);
 });
 $('cclear').addEventListener('click', () => { scores = {}; closeAll(); persist(); render(); });
+
+
+/* ---------- תמונת שיתוף ---------- */
+const MOODS = [[3, 'דופק נמוך'], [5, 'דופק רגוע'], [7, 'דופק יציב'], [8.5, 'דופק גבוה'], [11, 'דופק בשמיים']];
+const mood = a => MOODS.find(([t]) => a < t)[1];
+const lerp = (a, b, t) => a + (b - a) * t;
+function gaugeColor(t) {           // 0..1: אפור-כחול (נמוך) → ירוק עלים → כתום צבעוני (גבוה)
+  const stops = [[127, 151, 163], [159, 174, 106], [240, 161, 90]];
+  const seg = t < .5 ? 0 : 1, k = t < .5 ? t / .5 : (t - .5) / .5;
+  const [a, b] = [stops[seg], stops[seg + 1]];
+  return `rgb(${lerp(a[0], b[0], k) | 0},${lerp(a[1], b[1], k) | 0},${lerp(a[2], b[2], k) | 0})`;
+}
+async function drawCard(lesson) {
+  const c = $('card'), x = c.getContext('2d'), W = 1080;
+  const vals = Object.values(lesson.scores), avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  try { await document.fonts.load('800 100px Assistant'); await document.fonts.load('600 40px Assistant'); } catch (_) {}
+  const F = (w, px) => `${w} ${px}px Assistant, Arial, sans-serif`;
+
+  // רקע: מסך מוניטור כהה עם רשת עדינה
+  const bg = x.createLinearGradient(0, 0, 0, W);
+  bg.addColorStop(0, '#16251e'); bg.addColorStop(1, '#0d1612');
+  x.fillStyle = bg; x.fillRect(0, 0, W, W);
+  x.strokeStyle = 'rgba(159,174,106,.08)'; x.lineWidth = 2;
+  for (let i = 0; i <= W; i += 54) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, W); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(W, i); x.stroke(); }
+
+  // כותרת עם הלוגו
+  x.direction = 'rtl'; x.textBaseline = 'middle';
+  x.fillStyle = '#fbf8f3'; x.beginPath(); x.arc(960, 110, 62, 0, Math.PI * 2); x.fill();
+  const logo = document.querySelector('.logo');
+  if (logo && logo.complete) x.drawImage(logo, 960 - 48, 110 - 46, 96, 92);
+  x.textAlign = 'right'; x.fillStyle = '#fbf8f3'; x.font = F(800, 60); x.fillText('מה דופק', 872, 92);
+  x.fillStyle = 'rgba(251,248,243,.6)'; x.font = F(600, 34); x.fillText('מגמת מנהיגות · מעיין שחר', 872, 146);
+
+  // מד חצי-עגול מפולח
+  const cx = 540, cy = 650, R = 330, N = 40;
+  for (let i = 0; i < N; i++) {
+    const a0 = Math.PI + (i / N) * Math.PI + .012, a1 = Math.PI + ((i + 1) / N) * Math.PI - .012;
+    const lit = (i + .5) / N <= avg / 10;
+    x.strokeStyle = gaugeColor(i / (N - 1)); x.globalAlpha = lit ? 1 : .16;
+    x.lineWidth = 46; x.lineCap = 'butt'; x.beginPath(); x.arc(cx, cy, R, a0, a1); x.stroke();
+  }
+  x.globalAlpha = 1;
+  x.fillStyle = 'rgba(251,248,243,.45)'; x.font = F(600, 30); x.textAlign = 'center';
+  [0, 5, 10].forEach(v => { const a = Math.PI + v / 10 * Math.PI; x.fillText(String(v), cx + Math.cos(a) * (R - 64), cy + Math.sin(a) * (R - 64) + (v === 5 ? 6 : -14)); });
+  // סמן זוהר על המד
+  const am = Math.PI + (avg / 10) * Math.PI, mx = cx + Math.cos(am) * R, my = cy + Math.sin(am) * R;
+  x.shadowColor = gaugeColor(avg / 10); x.shadowBlur = 40;
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(mx, my, 30, 0, Math.PI * 2); x.fill();
+  x.shadowBlur = 0; x.fillStyle = gaugeColor(avg / 10); x.beginPath(); x.arc(mx, my, 17, 0, Math.PI * 2); x.fill();
+
+  // המספר הגדול
+  x.fillStyle = '#fbf8f3'; x.font = F(800, 210); x.textAlign = 'center'; x.direction = 'ltr';
+  x.fillText(avg.toFixed(1), cx, 545);
+  x.direction = 'rtl'; x.fillStyle = gaugeColor(avg / 10); x.font = F(800, 50); x.fillText(mood(avg), cx, 650);
+
+  // קו פעימות — הגובה שלו עולה עם הדופק
+  const y0 = 835, amp = 40 + avg * 8;
+  const beat = [[0, 0], [.18, 0], [.22, -.12], [.26, 0], [.32, 0], [.35, .18], [.39, -1], [.43, .42], [.47, 0], [.58, 0], [.64, -.22], [.7, 0], [1, 0]];
+  x.lineWidth = 7; x.lineJoin = 'round'; x.lineCap = 'round';
+  const trace = () => { x.beginPath(); for (let k = 0; k < 3; k++) beat.forEach(([t, v], j) => { const px = 60 + (k + t) * 320, py = y0 + v * amp; (k || j) ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); };
+  x.strokeStyle = 'rgba(240,161,90,.35)'; x.shadowColor = '#f0a15a'; x.shadowBlur = 28; trace();
+  x.shadowBlur = 0; x.strokeStyle = '#f0a15a'; trace();
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(1020, y0, 10, 0, Math.PI * 2); x.fill();
+
+  // שורה תחתונה
+  const [y, m, d] = lesson.date.split('-');
+  x.fillStyle = 'rgba(251,248,243,.7)'; x.font = F(600, 38); x.textAlign = 'center';
+  x.fillText(`${+d}.${+m}.${y} · ${vals.length} תלמידים דיווחו`, cx, 1000);
+  return avg;
+}
+let shareFile = null, shareText = '';
+async function openShare(lesson) {
+  const avg = await drawCard(lesson);
+  shareText = `מה דופק היום במגמה: ${avg.toFixed(1)}`;
+  const blob = await new Promise(r => $('card').toBlob(r, 'image/png'));
+  shareFile = new File([blob], `dofek-${lesson.date}.png`, {type: 'image/png'});
+  const canFiles = navigator.canShare && navigator.canShare({files: [shareFile]});
+  $('dl').style.display = canFiles ? 'none' : 'inline-block';
+  $('dl').href = URL.createObjectURL(blob); $('dl').download = shareFile.name;
+  $('share').classList.add('on');
+}
+$('sgo').addEventListener('click', async () => {
+  try {
+    if (navigator.canShare && navigator.canShare({files: [shareFile]})) await navigator.share({files: [shareFile]});
+    else location.href = 'https://wa.me/?text=' + encodeURIComponent(shareText);
+  } catch (_) { /* המשתמש סגר את תפריט השיתוף */ }
+});
+['sno', 'sclose'].forEach(id => $(id).addEventListener('click', () => $('share').classList.remove('on')));
+$('share').addEventListener('click', e => { if (e.target.id === 'share') $('share').classList.remove('on'); });
 
 async function flush() {
   if (sending || !outbox.length) return;
