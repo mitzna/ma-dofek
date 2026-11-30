@@ -1,5 +1,5 @@
 // network-first: תמיד מנסה גרסה חדשה, נופל למטמון כשאין רשת. בקשות לשרת לא נשמרות במטמון.
-const CACHE = 'mdofek-v1';
+const CACHE = 'mdofek-v2';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
